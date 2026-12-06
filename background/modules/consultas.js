@@ -1101,6 +1101,11 @@ function transformarArrayEmObjetoLimpo(linhas, nomeAba) {
 }
 
 async function executarAutomacaoCompletaJson(placa) {
+    const estaLogado = await verificarLoginConsultasIntegradas();
+    if (!estaLogado) {
+        abrirAbaConsultas();
+        return 'deslogado';
+    }
     try {
         console.log("Iniciando consulta para a placa:", placa.toUpperCase());
         let { viewState, windowId } = await carregarPaginaVeiculo();
@@ -1143,10 +1148,6 @@ async function executarAutomacaoCompletaJson(placa) {
 //   console.log(JSON.stringify(json, null, 2));
 // });
 
-executarAutomacaoCompletaJson("IMQ2017").then(jsonObj => {
-    console.log(JSON.stringify(jsonObj, null, 2));
-});
-
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.action === "consultarIndividuo") {
@@ -1172,6 +1173,51 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                         sender.tab.id, // <-- Correção aqui
                         {
                             action: "respostaConsultarIndividuo",
+                            sucesso: true,
+                            dados: dados,
+                            modalId: message.modalId
+                        }
+                    );
+                }
+            })
+            .catch((erro) => {
+                console.error(erro);
+
+                chrome.tabs.sendMessage(
+                    sender.tab.id, // <-- Correção aqui
+                    {
+                        action: "respostaConsultarIndividuo",
+                        sucesso: false,
+                        erro: erro.message,
+                        modalId: message.modalId
+                    }
+                );
+            });
+
+        return true;
+    }
+    if (message.action === "consultarPlaca") {
+        TABID = sender.tab.id;
+        MODALID = message.modalId
+        executarAutomacaoCompletaJson(message.placa)
+            .then((dados) => {
+                if (sender.tab && sender.tab.id) {
+                    console.log(dados.detalhes.dados_basicos);
+                    if (dados == 'deslogado') return;
+                    if (!dados.detalhes.dados_basicos) {
+                        return chrome.tabs.sendMessage(
+                            sender.tab.id, // <-- Correção aqui
+                            {
+                                action: "respostaConsultarPlaca",
+                                sucesso: false,
+                                modalId: message.modalId
+                            }
+                        );
+                    }
+                    chrome.tabs.sendMessage(
+                        sender.tab.id, // <-- Correção aqui
+                        {
+                            action: "respostaConsultarPlaca",
                             sucesso: true,
                             dados: dados,
                             modalId: message.modalId

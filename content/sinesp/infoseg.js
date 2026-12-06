@@ -4,7 +4,8 @@ function inserirBotaoConsultar() {
     setInterval(() => {
 
         const modais = document.querySelectorAll(
-            'div[title="Detalhes da Pessoa Física"]:not(:has(.botao-consultar-ocorrencias))'
+            `div[title="Detalhes da Pessoa Física"]:not(:has(.botao-consultar-ocorrencias)),
+            div[title="Detalhes do Veículo"]:not(:has(.botao-consultar-ocorrencias))`
         );
 
         modais.forEach((modal) => {
@@ -16,7 +17,8 @@ function inserirBotaoConsultar() {
 
             button.innerText = 'Consultar Ocorrências';
 
-            button.addEventListener('click', (event) => consultarOcorrencias(event.currentTarget));
+            if (modal.title == 'Detalhes da Pessoa Física') button.addEventListener('click', (event) => consultarOcorrenciasPessoa(event.currentTarget));
+            if (modal.title == 'Detalhes do Veículo') button.addEventListener('click', (event) => consultarOcorrenciasVeiculares(event.currentTarget));
 
             modal.insertAdjacentElement('afterbegin', button);
         });
@@ -38,7 +40,7 @@ function inserirBotaoCopiar(botaoConsultar) {
     botaoConsultar.insertAdjacentElement('afterend', button);
 }
 
-function consultarOcorrencias(botao) {
+function consultarOcorrenciasPessoa(botao) {
     const nome = document.querySelector("#modalD p").innerText;
     const campos = Array.from(botao.parentNode.querySelectorAll('div.form-group'))
         .map(campo => {
@@ -61,8 +63,18 @@ function consultarOcorrencias(botao) {
 
 }
 
+function consultarOcorrenciasVeiculares(botao) {
+    const placa = document.querySelector("#modalD p").innerText;
+    const modalId = botao.parentNode.getAttribute('id');
+    chrome.runtime.sendMessage({ action: "consultarPlaca", placa: placa, modalId: modalId });
+}
+
 chrome.runtime.onMessage.addListener((message) => {
     if (message.action === "respostaConsultarIndividuo") {
+        mostrarResultadoConsulta(message);
+    }
+    if (message.action === "respostaConsultarPlaca") {
+        console.log(message.dados);
         mostrarResultadoConsulta(message);
     }
     if (message.action === "refazerSolicitacao") {
@@ -283,5 +295,7 @@ async function copiarOcorrencias(botao) {
         return;
     }
 }
+
+
 
 
