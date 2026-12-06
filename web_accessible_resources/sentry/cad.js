@@ -8,6 +8,11 @@ inserirFiltroEquipes();
 criarBotaoCancelarDespacho();
 ajustarNomeGuarniçãoTabelaGuarnicoesDisponiveis();
 inserirAtalhoBoletins();
+inserirBotaoDespachosProgramados();
+inserirBotaoProgramarDespacho();
+monitorarDespachosProgramados()
+
+let tabelaDespachosProgramados;
 
 function criarBotaoVisualizarOS() {
     setInterval(() => {
@@ -538,7 +543,7 @@ async function buscarNumerosOSCadastradas() {
     return numerosOsArr;
 }
 
-async function buscarGuarnicoes(dataInicial, dataFinal) {
+async function buscarGuarnicoes(dataInicial, dataFinal, somenteAbertas = false) {
     const response = await fetch(
         "https://sentry.procempa.com.br/despacho/garrison/list",
         {
@@ -567,6 +572,12 @@ async function buscarGuarnicoes(dataInicial, dataFinal) {
     const data = await response.json();
 
     if (!data.data.length) return [];
+
+    if (somenteAbertas) {
+        return data.data.filter(
+            (guarnicao) => guarnicao.garrison_finalized === "Não" && !guarnicao.garrison_end
+        );
+    }
 
     return data.data
 }
@@ -1606,8 +1617,12 @@ async function resolverEsteAtendimento() {
 }
 
 async function gerarBA(idDespacho) {
+    if (!idDespacho) {
+        return false;
+    }
+
     const formData = new FormData();
-    formData.append("dispatchId", idDespacho);
+    formData.append("dispatchId", String(idDespacho));
 
     const resposta = await fetch(
         "https://sentry.procempa.com.br/despacho/dispatch/generateNumberBo/",
@@ -1623,11 +1638,27 @@ async function gerarBA(idDespacho) {
         }
     );
 
-    const dados = await resposta.json();
+    if (!resposta.ok) {
+        const erroTexto = await resposta.text();
+        console.error(`Erro HTTP ${resposta.status} ao gerar BA:`, erroTexto);
+        return false;
+    }
 
-    if (!dados) return false;
+    const texto = (await resposta.text()).trim();
+    if (!texto) {
+        console.warn("Resposta vazia ao gerar BA para o despacho:", idDespacho);
+        return false;
+    }
 
-    return dados.id;
+    try {
+        const dados = JSON.parse(texto);
+        if (!dados) return false;
+        return dados.id ?? false;
+    } catch (erroParse) {
+        // Caso o backend retorne diretamente o número/ID como texto puro (ex.: "12345")
+        console.warn("Resposta não era JSON, retornando texto bruto:", texto, erroParse);
+        return texto;
+    }
 }
 
 async function cancelarBA(idBA) {
@@ -1686,3 +1717,586 @@ async function encerrarDespacho(idDespacho) {
 
     console.log("Resposta:", JSON.stringify(texto));
 }
+
+function inserirBotaoProgramarDespacho() {
+    setInterval(() => {
+        const botoesDespachar = document.querySelectorAll("#garrisonNearby button[id*=dispatch-garrison]");
+        if (!botoesDespachar.length) return;
+
+        const botaoProgramarDespachoJaExiste = document.querySelector('button[id*=programar-garrison]')
+        if (botaoProgramarDespachoJaExiste) return;
+
+        botoesDespachar.forEach(botaoDespachar => {
+            const botaoProgramarDespacho = botaoDespachar.cloneNode(true);
+            botaoProgramarDespacho.innerText = 'Programar Despacho';
+            botaoProgramarDespacho.setAttribute('id', botaoDespachar.id.replace('dispatch-', 'programar-'));
+            botaoProgramarDespacho.setAttribute('onclick', botaoDespachar.getAttribute('onclick').replace('setDispatchByAttendanceNearby', 'prepararProgramarDespacho'));
+            botaoDespachar.insertAdjacentElement('afterEnd', botaoProgramarDespacho);
+        })
+    }, 1000);
+}
+
+function inserirBotaoDespachosProgramados() {
+    setInterval(() => {
+        const buttonAjuda = document.querySelector('button[data-mdb-target="#garrison-help"]');
+        if (!buttonAjuda) return;
+
+        const buttonVerDespachosProgramados = document.querySelector('#buttonVerDespachosProgramados');
+        if (buttonVerDespachosProgramados) return;
+
+        buttonAjuda.insertAdjacentHTML('beforeBegin', `
+        <button type="button" class="btn btn-xs btn-help-cards" id="buttonVerDespachosProgramados" onclick="verDespachosProgramados()" title="DespachosProgramados">
+            <i class="fa fa-clock"></i>
+        </button>`);
+
+        buttonAjuda.parentNode.setAttribute('style', 'display: inline-flex;align-items: center;gap: 4px;width: fit-content');
+    }, 1000);
+}
+
+async function verDespachosProgramados() {
+    const modalDespachosProgramados = document.querySelector('#modalDespachosProgramados');
+    if (!modalDespachosProgramados) {
+        const agora = new Date();
+        const vinteQuatroHorasAtras = new Date(agora.getTime() - 24 * 60 * 60 * 1000);
+
+        const formatarDataHora = (data) => {
+            const pad = (n) => String(n).padStart(2, "0");
+
+            const dia = pad(data.getDate());
+            const mes = pad(data.getMonth() + 1);
+            const ano = data.getFullYear();
+            const hora = pad(data.getHours());
+            const minuto = pad(data.getMinutes());
+
+            return `${dia}/${mes}/${ano} ${hora}:${minuto}`;
+        };
+
+        const dataInicialPronta = formatarDataHora(vinteQuatroHorasAtras);
+        const dataFinalPronta = formatarDataHora(agora);
+
+        const atendimentosAbertos = await buscarAtendimentosAbertos() || '';
+
+        const guarnicoes = await buscarGuarnicoes(
+            dataInicialPronta,
+            dataFinalPronta,
+            true
+        );
+        const despachosProgramados = await buscarDespachosProgramados() || '';
+        inserirModalDespachosProgramados();
+        popularSelectsModalDespachosProgramados(atendimentosAbertos, guarnicoes);
+
+
+        criarTabelaDespachosProgramados(despachosProgramados);
+    }
+    document.querySelector('#modalDespachosProgramados').style.display = 'block';
+}
+
+function inserirModalDespachosProgramados() {
+    if (document.querySelector('#modalDespachosProgramados')) return;
+    const modal = document.createElement('div');
+    modal.setAttribute('class', "modal inmodal");
+    modal.setAttribute('id', "modalDespachosProgramados");
+    modal.setAttribute('style', "display:none");
+    modal.innerHTML = `
+            <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
+                <div class="modal-content">
+                <div class="modal-header">
+                    <h3 class="modal-title">Despachos Programados</h3>
+                </div>
+
+                <div class="modal-body">
+                    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; padding: 10px 12px; background-color: #f8f9fa; border: 1px solid #e7eaec; border-radius: 3px;">
+                    <select id="selectAtendimentosAbertos" class="form-control input-sm" title="Atendimento" style="display: inline-block; width: auto; min-width: 140px; height: 30px; padding: 4px 8px; font-size: 12px; line-height: 1.4; color: #555; background-color: #fff; border: 1px solid #d2d6de; border-radius: 3px;">
+                    </select>
+
+                    <select id="selectGuarnicoes" class="form-control input-sm" title="Guarnição" style="display: inline-block; width: auto; min-width: 140px; height: 30px; padding: 4px 8px; font-size: 12px; line-height: 1.4; color: #555; background-color: #fff; border: 1px solid #d2d6de; border-radius: 3px;">
+                    </select>
+
+                    <input type="datetime-local" id="inputDataHoraDespacho" class="form-control input-sm" title="Data e hora do despacho" style="display: inline-block; width: auto; height: 30px; padding: 4px 8px; font-size: 12px; line-height: 1.4; color: #555; background-color: #fff; border: 1px solid #d2d6de; border-radius: 3px;" />
+
+                    <label style="display: inline-flex; align-items: center; gap: 6px; margin: 0 4px; font-size: 12px; font-weight: 500; color: #555; cursor: pointer; user-select: none;">
+                        <input type="checkbox" id="checkboxApenasLiberados" name="checkboxApenasLiberados" style="margin: 0; width: 14px; height: 14px; accent-color: #1ab394; cursor: pointer;" />
+                        <span>Apenas quando guarnição estiver sem despacho</span>
+                    </label>
+
+                    <button type="button" class="btn btn-sm btn-primary" onclick="programarDespacho()" style="white-space: nowrap;">
+                        Programar Despacho
+                    </button>
+                    </div>
+
+                    <div id="tabela-despachos-programados"></div>
+                </div>
+
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-default" data-mdb-dismiss="modal" aria-label="Close">Ok</button>
+                </div>
+                </div>
+            </div>
+        </div>`
+    document.querySelector('body').insertAdjacentElement('beforeEnd', modal);
+    document.addEventListener("mousedown", (e) => {
+        const modal = document.querySelector("#modalDespachosProgramados .modal-content");
+        if (!modal.contains(e.target)) {
+            document.querySelector("#modalDespachosProgramados").style.display = 'none';
+        }
+    });
+    modal.querySelector('button[data-mdb-dismiss="modal"]').addEventListener('click', () => {
+        modal.style.display = 'none';
+    });
+
+}
+
+function popularSelectsModalDespachosProgramados(atendimentosAbertos, guarnicoes) {
+    const selectAtendimentosAbertos = document.querySelector('#selectAtendimentosAbertos');
+    const selectGuarnicoes = document.querySelector('#selectGuarnicoes');
+
+    selectAtendimentosAbertos.innerHTML = '';
+    atendimentosAbertos.data.forEach(atendimento => {
+        selectAtendimentosAbertos.innerHTML += `
+            <option value="${atendimento.attendance_id}">${atendimento.attendance_protocol}</option>
+        `;
+    })
+
+    selectGuarnicoes.innerHTML = '';
+    guarnicoes.forEach(guarnicao => {
+        selectGuarnicoes.innerHTML += `
+            <option value="${guarnicao.garrison_id}">${guarnicao.garrison_team}</option>
+        `;
+    })
+
+}
+
+function criarTabelaDespachosProgramados(despachos) {
+    if (!despachos) return;
+
+    tabelaDespachosProgramados = new Tabulator("#tabela-despachos-programados", {
+        maxHeight: "500px",
+        data: despachos,
+        persistentConfig: true,
+        pagination: "local",
+        locale: "pt-br",
+        langs: {
+            "pt-br": {
+                "pagination": {
+                    "page_size": "Mostrar",
+                    "page_title": "Ir para a página",
+                    "first": "Primeira",
+                    "first_title": "Primeira Página",
+                    "last": "Última",
+                    "last_title": "Última Página",
+                    "prev": "Anterior",
+                    "prev_title": "Página Anterior",
+                    "next": "Próxima",
+                    "next_title": "Próxima Página",
+                    "all": "Todos",
+                }
+            }
+        },
+        paginationSize: 10,
+        paginationSizeSelector: [5, 10, 20, 50, true],
+        paginationButtonCount: 5,
+        persistence: {
+            columns: true,
+            filter: true,
+            sort: true,
+            headerFilter: true
+        },
+        layout: "fitColumns",
+
+        rowFormatter: function (row) {
+            const element = row.getElement();
+            element.style.cursor = "pointer";
+
+            // Evita registrar múltiplos listeners caso o rowFormatter rode novamente
+            if (element.dataset.clickBound) return;
+            element.dataset.clickBound = "true";
+
+            element.addEventListener("click", (e) => {
+                if (e.target.closest(".celula-acao") || e.target.closest(".btn-acao")) {
+                    return;
+                }
+
+                const data = row.getData();
+                if (data.atendimentoId == "-") return;
+
+                window.open(
+                    `https://sentry.procempa.com.br/web/despacho/attendance/${data.atendimentoId}/edit`,
+                    "_blank"
+                );
+            });
+        },
+
+        initialSort: [
+            {
+                column: "name",
+                dir: "asc"
+            }
+        ],
+
+        columnDefaults: {
+            tooltip: function (e, cell) {
+                const el = cell.getElement();
+                if (el.scrollWidth > el.clientWidth) {
+                    return cell.getValue();
+                }
+                return null;
+            }
+        },
+
+        columns: [
+            {
+                title: "Protocolo",
+                field: "protocolo",
+                headerFilter: "input",
+                sorter: function (a, b) {
+                    var strA = String(a || "").trim();
+                    var strB = String(b || "").trim();
+
+                    var matchA = strA.match(/^\d+/);
+                    var matchB = strB.match(/^\d+/);
+
+                    var numA = matchA ? Number(matchA[0]) : NaN;
+                    var numB = matchB ? Number(matchB[0]) : NaN;
+                    var temNumA = !isNaN(numA);
+                    var temNumB = !isNaN(numB);
+
+                    if (temNumA && temNumB) {
+                        if (numA !== numB) {
+                            return numA - numB;
+                        }
+                        return strA.localeCompare(strB, "pt-BR", { sensitivity: "base" });
+                    }
+
+                    if (temNumA) return -1;
+                    if (temNumB) return 1;
+
+                    return strA.localeCompare(strB, "pt-BR", { sensitivity: "base" });
+                }
+            },
+            {
+                title: "Natureza",
+                field: "natureza",
+                headerFilter: "input"
+            },
+            {
+                title: "Endereço",
+                field: "endereco",
+                headerFilter: "input"
+            },
+            {
+                title: "Guarnição",
+                field: "guarnicao",
+                headerFilter: "input",
+            },
+            {
+                title: "Horário",
+                field: "horario",
+                headerFilter: "input",
+            },
+            {
+                title: "Apenas Se Liberada",
+                field: "apenasLiberada",
+                headerFilter: "input",
+            },
+            {
+                title: "Ações",
+                cssClass: "celula-acao",
+                hozAlign: "center",
+                headerSort: false,
+                width: 90,
+                formatter: function () {
+                    return "<button type='button' class='btn-acao' title='Excluir'><i class='fa fa-trash'></i></button>";
+                },
+                cellClick: async function (e, cell) {
+                    const btn = e.target.closest(".btn-acao");
+                    if (!btn) return;
+
+                    const row = cell.getRow();
+                    const dadosLinha = row.getData();
+                    const despachoExcluido = await excluirDespachoProgramado(dadosLinha);
+                }
+            }
+        ]
+    });
+
+    return tabelaDespachosProgramados;
+}
+
+function objetosTemMesmasChavesEValores(a, b) {
+    if (Object.is(a, b)) return true;
+    if (a === null || b === null || typeof a !== "object" || typeof b !== "object") {
+        return false;
+    }
+
+    const chavesA = Object.keys(a);
+    const chavesB = Object.keys(b);
+
+    if (chavesA.length !== chavesB.length) return false;
+
+    return chavesA.every(
+        (chave) =>
+            Object.prototype.hasOwnProperty.call(b, chave) &&
+            Object.is(a[chave], b[chave])
+    );
+}
+
+function prepararProgramarDespacho(atendimentoId, guarnicaoId) {
+    verDespachosProgramados();
+    const esperaSelectDespachoProgramadoFicarPronto = setInterval(() => {
+        const selectAtendimentosAbertos = document.querySelector('#selectAtendimentosAbertos');
+        if (!selectAtendimentosAbertos) return;
+        clearInterval(esperaSelectDespachoProgramadoFicarPronto);
+
+        const selectGuarnicoes = document.querySelector('#selectGuarnicoes');
+        selectAtendimentosAbertos.value = atendimentoId;
+        selectGuarnicoes.value = guarnicaoId;
+
+
+    }, 1000);
+}
+
+async function programarDespacho() {
+    const selectAtendimentosAbertos = document.querySelector('#selectAtendimentosAbertos');
+    const selectGuarnicoes = document.querySelector('#selectGuarnicoes');
+    const inputDataHoraDespacho = document.querySelector('#inputDataHoraDespacho');
+    const checkboxApenasLiberados = document.querySelector('#checkboxApenasLiberados');
+
+    if (inputDataHoraDespacho.value == '') return;
+
+    const dadosAtendimento = await buscarAtendimento(selectAtendimentosAbertos.value);
+
+    const despachoPronto = {
+        atendimentoId: selectAtendimentosAbertos.value,
+        guarnicao: selectGuarnicoes.value,
+        horario: inputDataHoraDespacho.value,
+        apenasLiberada: checkboxApenasLiberados.checked,
+        protocolo: dadosAtendimento.attendance.protocol,
+        natureza: dadosAtendimento.attendance.nature,
+        endereco: dadosAtendimento.attendance.factStreet || ''
+    }
+
+    const despachosProgramadosSalvos = await buscarDespachosProgramados();
+
+    despachosProgramadosSalvos.push(despachoPronto);
+    await salvarDespachoProgramado(despachosProgramadosSalvos);
+    tabelaDespachosProgramados.replaceData(despachosProgramadosSalvos);
+
+}
+
+async function buscarDespachosProgramados() {
+
+    const response = await fetch(
+        `https://sentry.procempa.com.br/despacho/activity/11`,
+        {
+            credentials: "include"
+        }
+    );
+
+    const dados = await response.json();
+    const associacoes = dados?.activity?.activityObservation || '[]';
+    return JSON.parse(associacoes);
+}
+
+async function salvarDespachoProgramado(despachos) {
+    const activityObservation = JSON.stringify(despachos);
+    const dados = await fetch(
+        'https://sentry.procempa.com.br/despacho/activity/11',
+        {
+            credentials: 'include'
+        }
+    ).then(r => r.json());
+
+    const atividade = dados.activity;
+
+    const payload = {
+        onDuty: atividade.onDuty.split('-').reverse().join('/'),
+        activityObservation: activityObservation,
+        bossInspector: String(atividade.bossInspector),
+        garrison: atividade.garrison,
+        bos: atividade.bos,
+        systemUpdate: atividade.systemUpdate
+    };
+
+    const response = await fetch(
+        'https://sentry.procempa.com.br/despacho/activity/11',
+        {
+            method: 'PUT',
+            credentials: 'include',
+            headers: {
+                'Accept': 'application/json, text/plain, */*',
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(payload)
+        }
+    );
+
+    const texto = await response.text();
+
+    return texto;
+}
+
+// Serializa exclusões para evitar condição de corrida quando vários vencem juntos
+let filaExclusao = Promise.resolve();
+
+function enfileirarExclusaoDespacho(despachoAExcluir) {
+    filaExclusao = filaExclusao.then(() => excluirDespachoProgramado(despachoAExcluir));
+    return filaExclusao;
+}
+
+async function excluirDespachoProgramado(despachoAExcluir) {
+    const despachosProgramados = await buscarDespachosProgramados();
+    if (!Array.isArray(despachosProgramados) || !despachosProgramados.length) {
+        return true;
+    }
+
+    const despachosAtualizados = despachosProgramados.filter(
+        (despacho) => !objetosTemMesmasChavesEValores(despacho, despachoAExcluir)
+    );
+
+    await salvarDespachoProgramado(despachosAtualizados);
+    tabelaDespachosProgramados.replaceData(despachosAtualizados);
+    return true;
+}
+
+function formatarDataHora(data) {
+    const pad = (n) => String(n).padStart(2, "0");
+
+    const dia = pad(data.getDate());
+    const mes = pad(data.getMonth() + 1);
+    const ano = data.getFullYear();
+    const hora = pad(data.getHours());
+    const minuto = pad(data.getMinutes());
+
+    return `${dia}/${mes}/${ano} ${hora}:${minuto}`;
+}
+
+function monitorarDespachosProgramados() {
+    let buscando = false;
+
+    setInterval(async () => {
+        if (buscando) return;
+        buscando = true;
+
+        try {
+            const despachos = await buscarDespachosProgramados();
+
+            if (!Array.isArray(despachos) || !despachos.length) return;
+
+            const agora = new Date();
+            const candidatosVencidos = despachos.filter(
+                (despacho) => despacho.horario && agora > new Date(despacho.horario)
+            );
+
+
+            if (!candidatosVencidos.length) return;
+
+            // Busca as guarnições apenas uma vez por ciclo se algum vencido exigir "apenasLiberada"
+            const precisaChecarLiberada = candidatosVencidos.some((d) => Boolean(d.apenasLiberada));
+            let guarnicoes = [];
+
+            if (precisaChecarLiberada) {
+                const vinteQuatroHorasAtras = new Date(agora.getTime() - 24 * 60 * 60 * 1000);
+                const dataInicialPronta = formatarDataHora(vinteQuatroHorasAtras);
+                const dataFinalPronta = formatarDataHora(agora);
+
+                const respostaGuarnicoes = await buscarGuarnicoes(
+                    dataInicialPronta,
+                    dataFinalPronta,
+                    true
+                );
+                guarnicoes = Array.isArray(respostaGuarnicoes) ? respostaGuarnicoes : [];
+            }
+
+            const despachosVencidos = [];
+
+            for (const despacho of candidatosVencidos) {
+                if (!despacho.apenasLiberada) {
+                    const blocoGuarnicao = document.querySelector(`#garrisons-cards-panel div[garrisonid="${despacho.guarnicao}"]`);
+                    const idDespacho = blocoGuarnicao.getAttribute('dispatchid');
+                    if (idDespacho) {
+                        const baId = blocoGuarnicao.querySelector('i.fa-file') ? blocoGuarnicao.querySelector('i.fa-file').nextElementSibling.innerText : await gerarBA(idDespacho);
+                        await encerrarDespacho(idDespacho);
+                    }
+
+                    despachosVencidos.push(despacho);
+                    continue;
+                }
+
+                const guarnicao = guarnicoes.find(
+                    (g) => String(g.garrison_id) === String(despacho.guarnicao)
+                );
+
+                if (guarnicao && guarnicao.garrison_status === "Livre") {
+                    despachosVencidos.push(despacho);
+                }
+            }
+
+            if (!despachosVencidos.length) return;
+
+            await Promise.allSettled(
+                despachosVencidos.map((despacho) =>
+                    despacharAtendimento({
+                        garrisonId: despacho.guarnicao,
+                        attendanceId: despacho.atendimentoId,
+                        nature: despacho.natureza,
+                    }).then(() => enfileirarExclusaoDespacho(despacho))
+                )
+            );
+        } catch (erro) {
+            console.error("Erro ao monitorar despachos programados:", erro);
+        } finally {
+            buscando = false;
+        }
+    }, 5000);
+}
+
+async function despacharAtendimento({
+    garrisonId,
+    attendanceId,
+    nature,
+    mileage = "",
+    dispatchToCloseId = "",
+    finalObservation = "",
+    allowViewCall = false,
+}) {
+    const params = new URLSearchParams({
+        garrisonId: String(garrisonId ?? ""),
+        attendanceId: String(attendanceId ?? ""),
+        nature: String(nature ?? ""),
+        mileage: String(mileage ?? ""),
+        dispatchToCloseId: String(dispatchToCloseId ?? ""),
+        finalObservation: String(finalObservation ?? ""),
+        allowViewCall: String(Boolean(allowViewCall)),
+    });
+
+    const response = await fetch(
+        "https://sentry.procempa.com.br/despacho/dispatch/setDispatch/",
+        {
+            method: "POST",
+            headers: {
+                "accept": "*/*",
+                "accept-language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7,es;q=0.6",
+                "cache-control": "no-cache",
+                "content-type": "application/x-www-form-urlencoded; charset=UTF-8",
+                "pragma": "no-cache",
+                "x-requested-with": "XMLHttpRequest",
+            },
+            referrer: "https://sentry.procempa.com.br/web/despacho/dashboard",
+            body: params.toString(),
+            mode: "cors",
+            credentials: "include",
+        }
+    );
+
+    if (!response.ok) {
+        throw new Error(`Erro na requisição: ${response.status} ${response.statusText}`);
+    }
+
+    const contentType = response.headers.get("content-type") || "";
+    if (contentType.includes("application/json")) {
+        return await response.json();
+    }
+
+    return await response.text();
+}
+
