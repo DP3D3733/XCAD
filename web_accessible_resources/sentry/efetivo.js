@@ -235,7 +235,7 @@ function criarSeletorDeCampos(tabela, campos) {
 }
 
 function filtrarColunas(tabela, nomesDasColunas, colunas) {
-    const colunasVisiveis = tabela2.getColumns()
+    const colunasVisiveis = tabela.getColumns()
         .filter(col => col.isVisible())
         .map(col => col.getDefinition().title);
 
