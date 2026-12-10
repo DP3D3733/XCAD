@@ -1036,7 +1036,7 @@ function processarAbaOcorrencias(linhas) {
                 placa: linhasUteis[i + 2] || "",
                 local: linhasUteis[i + 3] || "",
                 data_fato: linhasUteis[i + 4] || "",
-                descricao_fato: linhasUteis[i + 5] || ""
+                descricao_fato: linhasUteis[i + 6] || ""
             });
             i += 6;
         } else {
@@ -1202,11 +1202,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         executarAutomacaoCompletaJson(message.placa)
             .then((dados) => {
                 if (sender.tab && sender.tab.id) {
-                    console.log(dados.detalhes.dados_basicos);
                     if (dados == 'deslogado') return;
                     if (!dados.detalhes.dados_basicos) {
                         return chrome.tabs.sendMessage(
-                            sender.tab.id, // <-- Correção aqui
+                            sender.tab.id,
                             {
                                 action: "respostaConsultarPlaca",
                                 sucesso: false,
@@ -1215,7 +1214,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                         );
                     }
                     chrome.tabs.sendMessage(
-                        sender.tab.id, // <-- Correção aqui
+                        sender.tab.id,
                         {
                             action: "respostaConsultarPlaca",
                             sucesso: true,
@@ -1229,9 +1228,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                 console.error(erro);
 
                 chrome.tabs.sendMessage(
-                    sender.tab.id, // <-- Correção aqui
+                    sender.tab.id,
                     {
-                        action: "respostaConsultarIndividuo",
+                        action: "respostaConsultarPlaca",
                         sucesso: false,
                         erro: erro.message,
                         modalId: message.modalId

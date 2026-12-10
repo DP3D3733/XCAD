@@ -71,24 +71,26 @@ function consultarOcorrenciasVeiculares(botao) {
 
 chrome.runtime.onMessage.addListener((message) => {
     if (message.action === "respostaConsultarIndividuo") {
-        mostrarResultadoConsulta(message);
+        mostrarResultadoConsulta(message, 'individuo');
     }
     if (message.action === "respostaConsultarPlaca") {
         console.log(message.dados);
-        mostrarResultadoConsulta(message);
+        mostrarResultadoConsulta(message, 'veiculo');
     }
     if (message.action === "refazerSolicitacao") {
         document.getElementById(message.modalId).querySelector('button').click();
     }
 });
 
-async function mostrarResultadoConsulta(message) {
+async function mostrarResultadoConsulta(message, tipo) {
     const modal = document.getElementById(message.modalId);
     if (!modal) return;
     const dados = message.dados;
+    console.log(dados);
     const divDados = document.createElement('div');
     divDados.classList.add('dados_consulta');
     modal.querySelector('button').insertAdjacentElement('afterend', divDados);
+    console.log(message);
     if (!message.sucesso) {
         const dadosInfoseg = buscarDadosInfoseg(modal);
         await verificarMandado(dadosInfoseg.cpf, divDados);
@@ -98,11 +100,29 @@ async function mostrarResultadoConsulta(message) {
         inserirBotaoCopiar(modal.querySelector('button'));
         return
     }
-    await verificarMandado(dados.basicos.cpf, divDados);
-    mostrarFoto(dados.foto, divDados);
-    mostrarDadosBasicos(dados.basicos, divDados);
-    if (dados.bas) mostrarBAs(dados.bas, divDados);
-    mostrarOcorrencias(dados.ocorrencias, divDados);
+    if (dados.basicos) { //no indivíduo é dados.basicos, no veículo é dados.detalhes.dados_basicos
+        await verificarMandado(dados.basicos.cpf, divDados);
+        mostrarFoto(dados.foto, divDados);
+        mostrarDadosBasicos(dados.basicos, divDados);
+        if (dados.bas) mostrarBAs(dados.bas, divDados);
+        mostrarOcorrencias(dados.ocorrencias, divDados);
+    }
+
+    if (Object.keys(dados.detalhes.dados_basicos).length) {
+        mostrarSituacaoFurtoRoubo(dados.detalhes.restricoes, divDados);
+        mostrarDadosBasicos(dados.detalhes.dados_basicos, divDados);
+        mostrarDadosProprietario(dados.detalhes.proprietario, divDados, message.modalId);
+        mostrarOcorrencias(dados.detalhes.ocorrencias.lista, divDados);
+    }
+
+    if (!Object.keys(dados.detalhes.dados_basicos).length && tipo == 'veiculo') {
+        const dadosInfoseg = buscarDadosInfoseg(modal, tipo);
+        mostrarSituacaoFurtoRoubo(dadosInfoseg, divDados);
+        mostrarDadosBasicos(dadosInfoseg, divDados);
+        mostrarDadosProprietario(dadosInfoseg, divDados,);
+        mostrarOcorrencias(null, divDados);
+    }
+
     inserirBotaoCopiar(modal.querySelector('button'));
 }
 
@@ -117,13 +137,24 @@ function mostrarFoto(foto, divDados) {
     divDados.insertAdjacentElement('beforeBegin', divImg);
 }
 
+
+function mostrarSituacaoFurtoRoubo(dados, divDados) {
+    if (!dados || dados.restricao != 'Furto/Roubo') return divDados.innerText += `
+    SEM NOVIDADES!
+    `;
+
+    divDados.innerText += `
+    VEÍCULO EM FURTO/ROUBO!
+    `;
+}
+
 function mostrarDadosBasicos(dados, divDados) {
     if (!dados) return divDados.innerText += `
     SEM DADOS BÁSICOS
     `;
-
-    divDados.innerText +=
-        `
+    if (!dados.placa) { //o objeto de indivíduo não tem placa
+        divDados.innerText +=
+            `
             *DADOS BÁSICOS:*
                 Nome: ${dados.nome || ''}
                 Nome social: ${dados.nomeSocial || ''}
@@ -135,9 +166,42 @@ function mostrarDadosBasicos(dados, divDados) {
                 Nome do pai: ${dados.paiMae.includes('/') ? dados.paiMae.split('/')[0] : '-'}
                 CPF: ${dados.cpf || ''}            
                 RG: ${dados.rg || ''}`;
+        return;
+    }
+
+    divDados.innerText +=
+        `
+            *DADOS BÁSICOS:*
+                Placa: ${dados.placa || ''}
+                Chassi: ${dados.chassi || ''}
+                Marca: ${dados.marca || ''}
+                Cor: ${dados.cor || ''}`;
 }
 
-function buscarDadosInfoseg(modal) {
+async function mostrarDadosProprietario(dados, divDados, modalId) {
+    divDados.innerText +=
+        `
+
+            *PROPRIETÁRIO:*
+                Nome: ${dados.nome || ''}
+                CPF: ${dados.cpf || ''}`
+
+    const dadosIndividuo = await buscarDadosProprietario(dados.cpf);
+    console.log(dadosIndividuo);
+    if (!dadosIndividuo) return;
+
+    const dadosSolicitacao = {
+        nome: dadosIndividuo.nome,
+        cpf: dadosIndividuo.cpf,
+        mae: dadosIndividuo.nomeMae,
+        Nascimento: dadosIndividuo.dataNascimento,
+        naturalidade: dadosIndividuo.uf,
+        sex: 'Masculino'
+    }
+    chrome.runtime.sendMessage({ action: "consultarIndividuo", dados: dadosSolicitacao, modalId: modalId });
+}
+
+function buscarDadosInfoseg(modal, tipo) {
     const dadosExtraidos = {};
 
     modal.querySelectorAll('.form-group').forEach(group => {
@@ -148,6 +212,17 @@ function buscarDadosInfoseg(modal) {
             dadosExtraidos[label] = valor || null;
         }
     });
+    console.log(dadosExtraidos);
+    if (tipo == 'veiculo') return {
+        placa: document.querySelector('#modalD').innerText,
+        chassi: dadosExtraidos.Chassi,
+        marca: dadosExtraidos['Marca/Modelo'],
+        cor: dadosExtraidos.Cor,
+        nome: dadosExtraidos['Nome do Proprietário'],
+        cpf: dadosExtraidos['CPF/CNPJ do Proprietário'],
+        restrição: dadosExtraidos['Roubo/Furto']
+    };
+
     return {
         nome: document.querySelector('#modalD').innerText,
         sexo: dadosExtraidos.Sexo,
@@ -161,11 +236,18 @@ function buscarDadosInfoseg(modal) {
 function mostrarOcorrencias(ocorrencias, divDados) {
     if (!ocorrencias || !ocorrencias.length) return divDados.innerText += `
 
-    *SEM OCORRÊNCIAS ENCONTRADAS*
-    `;
+        *SEM OCORRÊNCIAS ENCONTRADAS*
+            `;
     divDados.innerText += `
 
-    *OCORRÊNCIAS:*`;
+            *OCORRÊNCIAS:* `;
+    if (ocorrencias[0].placa) { //se tiver placa no objeto é um veículo
+        ocorrencias.forEach(ocorrencia => {
+            divDados.innerText += `
+            ${ocorrencia.descricao_fato.replace(/[0-9.-]/g, "").replace(/\s+/g, " ").trim()} - ${ocorrencia.data_comunicacao}`;
+        });
+        return;
+    }
     const ocorrenciasDesfavor = {
         'Indiciado por': null,
         'Suspeito de': null,
@@ -295,6 +377,48 @@ async function copiarOcorrencias(botao) {
         return;
     }
 }
+
+async function buscarDadosProprietario(cpf) {
+    // 1. Limpa a pontuação do CPF deixando apenas os dígitos
+    const cpfLimpo = cpf.replace(/\D/g, "");
+
+    const url = "https://infoseg.sinesp.gov.br/infoseg2/api/pessoas";
+
+    const payload = {
+        registroInicial: 1,
+        registroFinal: 10,
+        tipoPesquisa: 'EXATA',
+        cpf: cpfLimpo
+    };
+
+    const resposta = await fetch(url, {
+        method: "POST",
+        headers: {
+            "accept": "application/json, text/javascript, */*; q=0.01",
+            "accept-language": "pt-BR,pt;q=0.9",
+            "cache-control": "no-cache",
+            "content-type": "application/json",
+            "pragma": "no-cache",
+            "sec-fetch-dest": "empty",
+            "sec-fetch-mode": "cors",
+            "sec-fetch-site": "same-origin",
+            "x-requested-with": "XMLHttpRequest"
+        },
+        referrer: `https://infoseg.sinesp.gov.br/infoseg2/?q=${encodeURIComponent(cpf)}`,
+        body: JSON.stringify(payload),
+        mode: "cors",
+        credentials: "include"
+    });
+
+    if (!resposta.ok) {
+        throw new Error(`Erro na consulta Infoseg: HTTP ${resposta.status}`);
+    }
+
+    const dados = await resposta.json();
+    return dados?.payload[0] || null;
+}
+
+
 
 
 
