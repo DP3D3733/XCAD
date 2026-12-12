@@ -87,9 +87,14 @@ async function mostrarResultadoConsulta(message, tipo) {
     if (!modal) return;
     const dados = message.dados;
     console.log(dados);
-    const divDados = document.createElement('div');
-    divDados.classList.add('dados_consulta');
-    modal.querySelector('button').insertAdjacentElement('afterend', divDados);
+    let divDados;
+    if (!modal.querySelector('div.dados_consulta')) {
+        divDados = document.createElement('div');
+        divDados.classList.add('dados_consulta');
+        modal.querySelector('div.dados_consulta') ? modal.querySelector('div.dados_consulta').insertAdjacentElement('afterend', divDados) : modal.querySelector('button').insertAdjacentElement('afterend', divDados);
+    }
+    divDados = modal.querySelector('div.dados_consulta');
+
     console.log(message);
     if (!message.sucesso) {
         const dadosInfoseg = buscarDadosInfoseg(modal);
@@ -108,14 +113,14 @@ async function mostrarResultadoConsulta(message, tipo) {
         mostrarOcorrencias(dados.ocorrencias, divDados);
     }
 
-    if (Object.keys(dados.detalhes.dados_basicos).length) {
+    if (dados.detalhes?.dados_basicos && Object.keys(dados?.detalhes?.dados_basicos).length) {
         mostrarSituacaoFurtoRoubo(dados.detalhes.restricoes, divDados);
         mostrarDadosBasicos(dados.detalhes.dados_basicos, divDados);
         mostrarDadosProprietario(dados.detalhes.proprietario, divDados, message.modalId);
         mostrarOcorrencias(dados.detalhes.ocorrencias.lista, divDados);
     }
 
-    if (!Object.keys(dados.detalhes.dados_basicos).length && tipo == 'veiculo') {
+    if (dados.detalhes?.dados_basicos && !Object.keys(dados.detalhes?.dados_basicos).length && tipo == 'veiculo') {
         const dadosInfoseg = buscarDadosInfoseg(modal, tipo);
         mostrarSituacaoFurtoRoubo(dadosInfoseg, divDados);
         mostrarDadosBasicos(dadosInfoseg, divDados);
@@ -140,17 +145,17 @@ function mostrarFoto(foto, divDados) {
 
 function mostrarSituacaoFurtoRoubo(dados, divDados) {
     if (!dados || dados.restricao != 'Furto/Roubo') return divDados.innerText += `
-    SEM NOVIDADES!
+    *SEM NOVIDADES!*
     `;
 
     divDados.innerText += `
-    VEÍCULO EM FURTO/ROUBO!
+    *VEÍCULO EM FURTO/ROUBO!*
     `;
 }
 
 function mostrarDadosBasicos(dados, divDados) {
     if (!dados) return divDados.innerText += `
-    SEM DADOS BÁSICOS
+    *SEM DADOS BÁSICOS*
     `;
     if (!dados.placa) { //o objeto de indivíduo não tem placa
         divDados.innerText +=
@@ -179,6 +184,13 @@ function mostrarDadosBasicos(dados, divDados) {
 }
 
 async function mostrarDadosProprietario(dados, divDados, modalId) {
+    if (dados.cnpj) return divDados.innerText +=
+        `
+
+            *PROPRIETÁRIO:*
+                Nome: ${dados.nome || ''}
+                CNPJ: ${dados.cnpj || ''}`;
+
     divDados.innerText +=
         `
 
@@ -287,8 +299,9 @@ function mostrarOcorrencias(ocorrencias, divDados) {
 }
 
 async function buscarMandadosInfoseg(cpf) {
+    console.log(cpf);
     // 1. Limpa a pontuação do CPF deixando apenas os dígitos
-    const cpfLimpo = cpf.replace(/\D/g, "");
+    const cpfLimpo = typeof (cpf) == String ? cpf.replace(/\D/g, "") : cpf;
 
     const url = "https://infoseg.sinesp.gov.br/infoseg2/api/mandados";
 
@@ -329,10 +342,12 @@ async function buscarMandadosInfoseg(cpf) {
 async function verificarMandado(cpf, divDados) {
     const mandado = await buscarMandadosInfoseg(cpf);
     if (!mandado || mandado.totalRegistros == 0) return divDados.innerText += `
+
     *MANDADO NÃO ENCONTRADO*
     `;
 
     divDados.innerText += `
+
     *ATENÇÃO! CONDUZIR! ENVIAR IMAGENS DA CONDUÇÃO.*
 
     *MANDADO:*
