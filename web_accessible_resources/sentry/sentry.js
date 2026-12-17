@@ -584,15 +584,16 @@ async function executarCicloDeBusca() {
         if (!dados.length) {
             console.log("%cNenhum registro de vandalismo retornado.", "color: #999;");
         }
-        const acionamentosId = (localStorage.getItem('acionamentosId') || '').split(',');
+        const acionamentosId = [];
         const user = document.querySelector("#icon-span-myUser").innerText.toLowerCase();
         const resultados = await Promise.all(
             dados.map(async acionamento => {
                 if (acionamentosId.includes(acionamento.id)) return;
-                const reconheceuAlerta = await reconhecerAlerta(acionamento.id, user, token, 'vandalism');
-                if (reconheceuAlerta?.status != 'sucesso') return;
+                /* const reconheceuAlerta = await reconhecerAlerta(acionamento.id, user, token, 'vandalism');
+                if (reconheceuAlerta?.status != 'sucesso') return; */
                 acionamentosId.push(acionamento.id);
-                const model = {
+                window.open(`https://cercamento.procempa.com.br/`, "_blank");
+                /* const model = {
                     createJanitorial: false,
                     systemUpdate: null,
                     start: `${new Date().toLocaleDateString()} ${new Date().toLocaleTimeString()}`,
@@ -621,7 +622,7 @@ async function executarCicloDeBusca() {
                     type: "novoAlertaCercamento",
                     model: model,
                     endereco: acionamento.endereco,
-                }, "*");
+                }, "*"); */
 
             })
         );
@@ -659,10 +660,11 @@ async function executarCicloDeBusca() {
         const resultadosDesaparecidos = await Promise.all(
             dadosDesaparecidos.map(async acionamento => {
                 if (acionamentosId.includes(acionamento.id_identificado)) return;
-                const reconheceuAlerta = await reconhecerAlerta(acionamento.id_identificado, user, token, 'analytics');
-                if (reconheceuAlerta?.status != 'sucesso') return;
+                window.open(`https://cercamento.procempa.com.br/`, "_blank");
+                /* /* const reconheceuAlerta = await reconhecerAlerta(acionamento.id_identificado, user, token, 'analytics');
+                if (reconheceuAlerta?.status != 'sucesso') return; */
                 acionamentosId.push(acionamento.id_identificado);
-                const model = {
+                /* const model = {
                     createJanitorial: false,
                     systemUpdate: null,
                     start: `${new Date().toLocaleDateString()} ${new Date().toLocaleTimeString()}`,
@@ -694,7 +696,7 @@ async function executarCicloDeBusca() {
                     endereco: acionamento.cameraEndereco,
                     fotoAgoraId: `https://cercamento-api.procempa.com.br/cercamento-api/service/analytics/person/image/${acionamento.url.replace(/\D/g, '')}`,
                     fotoOriginalId: `https://cercamento-api.procempa.com.br/cercamento-api/service/analytics/image/${acionamento.matricula}`
-                }, "*");
+                }, "*"); */
             })
         );
 
@@ -743,8 +745,8 @@ window.addEventListener("message", (event) => {
 
 });
 
-//baixarCredenciaisCercamento();
-//iniciarMonitoramento();
+baixarCredenciaisCercamento();
+iniciarMonitoramento();
 
 // Inicializa o processo
 function iniciarMonitoramento() {

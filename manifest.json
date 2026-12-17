@@ -231,6 +231,14 @@
     },
     {
       "matches": [
+        "https://cercamento.procempa.com.br/*"
+      ],
+      "js": [
+        "content/cercamento/telaPrincipal.js"
+      ]
+    },
+    {
+      "matches": [
         "https://www.google.com/maps/*"
       ],
       "js": [
