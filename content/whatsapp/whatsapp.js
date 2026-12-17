@@ -132,13 +132,7 @@ function createFloatingMenu(x, y, text) {
 
     // Clique
     menu.addEventListener("mousedown", (e) => {
-        chrome.runtime.sendMessage({ action: "consulta", data: text }, (response) => {
-            if (chrome.runtime.lastError) {
-                console.error("Erro ao enviar mensagem:", chrome.runtime.lastError.message);
-            } else {
-                console.log("Resposta recebida:", response);
-            }
-        });
+        window.open(`https://infoseg.sinesp.gov.br/infoseg2/?q=${encodeURIComponent(text)}`, "_blank");;
 
     });
 
