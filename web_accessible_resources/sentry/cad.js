@@ -25,7 +25,7 @@ function criarBotaoVisualizarOS() {
         document.querySelector('span.garrisonActionsButton').insertAdjacentElement('beforeEnd', buttonVisualizarOS);
         document.addEventListener("keydown", (e) => {
 
-            if (e.key === "o" && buttonVisualizarOS) {
+            if (e.key === "o" && buttonVisualizarOS && !document.querySelector('div[id*=modal][style="display: block;"]')) {
                 buttonVisualizarOS.click();
             }
 
