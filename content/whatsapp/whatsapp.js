@@ -8,6 +8,7 @@ async function main() {
     inserirBotaoGirarImagem();
     iniciarEscutaFloatingMenu();
     iniciarEscutaMensagensBackground();
+    inserirOpcaoExplodirMensagem();
 }
 
 async function conferirAtivacaoScript() {
@@ -131,7 +132,6 @@ function createFloatingMenu(x, y, text) {
 
     // Clique
     menu.addEventListener("mousedown", (e) => {
-        console.log('Clicado');
         chrome.runtime.sendMessage({ action: "consulta", data: text }, (response) => {
             if (chrome.runtime.lastError) {
                 console.error("Erro ao enviar mensagem:", chrome.runtime.lastError.message);
@@ -309,7 +309,7 @@ async function enviarTextoCaixaPrincipal(texto) {
 
     await new Promise(resolve => setTimeout(resolve, 500));
 
-    const botaoEnviar = document.querySelector('span[data-icon="send"]');
+    const botaoEnviar = document.querySelector('button[data-icon="send"],button[aria-label="Enviar"]');
     if (botaoEnviar) {
         botaoEnviar.click();
     }
@@ -345,3 +345,47 @@ function iniciarEscutaMensagensBackground() {
         }
     });
 }
+
+function inserirOpcaoExplodirMensagem() {
+    setInterval(() => {
+        if (document.querySelector('button[aria-label="Explodir"]')) return;
+        const buttonResponder = document.querySelector('button[aria-label="Responder"]');
+        if (!buttonResponder) return;
+        const buttonExplodirMensagem = buttonResponder.cloneNode('true');
+        buttonExplodirMensagem.querySelector('svg').parentNode.innerHTML = `<span aria-hidden="true"><svg viewBox="0 0 24 24" height="18" width="18" preserveAspectRatio="xMidYMid meet" class="" fill="currentColor"><title>ic-explosion</title><path fill="currentColor" d="m12 2 2.4 5.2L20 5.5l-2.6 5.1L22 14l-5.6 1.5L17.5 21 12 18.2 6.5 21l1.1-5.5L2 14l4.6-3.4L4 5.5l5.6 1.7L12 2Zm0 4.8L10.6 9.8l-3.3-.9 1.6 3L6 14l3.3.8-.6 3.2L12 16.3l3.3 1.7-.6-3.2L18 14l-2.9-2.1 1.6-3-3.3.9L12 6.8Z"></path></svg></span>`;
+        buttonExplodirMensagem.innerHTML = buttonExplodirMensagem.innerHTML.replaceAll('Responder', 'Explodir');
+        buttonExplodirMensagem.setAttribute('aria-label', 'Explodir');
+        buttonResponder.insertAdjacentElement('afterend', buttonExplodirMensagem);
+        buttonExplodirMensagem.addEventListener('click', () => explodirMensagem());
+    }, 100);
+
+
+}
+
+async function explodirMensagem() {
+    const mensagemDiv = document.querySelector(`div[data-id="${MENSAGEMID}"]`);
+    if (!mensagemDiv) return;
+
+    const mensagem = mensagemDiv.querySelector('span[data-testid=selectable-text]').innerText;
+    const linhas = mensagem.split('\n');
+
+    for (const linha of linhas) {
+        await enviarTextoCaixaPrincipal(linha);
+        await new Promise(resolve => setTimeout(resolve, 150));
+    }
+
+}
+
+let ultimaMensagemAlvo = null;
+let MENSAGEMID = '';
+
+function registrarMensagem(e) {
+    const msgEl = e.target.closest('[data-id]');
+    if (msgEl) {
+        ultimaMensagemAlvo = msgEl;
+        MENSAGEMID = msgEl.getAttribute('data-id');
+    }
+}
+
+document.addEventListener('mousedown', registrarMensagem, true);
+document.addEventListener('contextmenu', registrarMensagem, true);

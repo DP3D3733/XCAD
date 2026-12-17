@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "XCAD",
-  "version": "1.6.5",
-  "description": "Conjunto de módulos de automação para o serviço na COGM-GM POA",
+  "version": "1.6.6",
+  "description": "Contém um conjunto de módulos de automação e melhorias para trabalhar com os Sistemas na COGM-GM POA.",
   "icons": {
     "128": "assets/icon.png"
   },
