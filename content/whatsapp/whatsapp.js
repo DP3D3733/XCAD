@@ -222,30 +222,51 @@ function aguardarCaixaTexto(timeoutMs = 60000) {
     });
 }
 
+async function normalizarParaPngFile(blob, nomeArquivo) {
+    // Se já for uma imagem válida, garante o MIME type limpo
+    if (blob.type && blob.type.startsWith("image/")) {
+        return new File([blob], nomeArquivo, { type: blob.type });
+    }
+
+    // Fallback: desenha em canvas para gerar um PNG real
+    const bitmap = await createImageBitmap(blob);
+    const canvas = document.createElement("canvas");
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(bitmap, 0, 0);
+    bitmap.close();
+
+    const pngBlob = await new Promise((resolve) =>
+        canvas.toBlob((b) => resolve(b), "image/png")
+    );
+
+    return new File([pngBlob], nomeArquivo, { type: "image/png" });
+}
+
 async function colarImagensWhatsWeb(imagens) {
-    // 1. Aguarda a caixa do chat estar visível
     const chatInput = await aguardarCaixaTexto();
     if (!chatInput) return false;
 
-    // 2. Normaliza para Array (se for string vira [string], se for array mantém)
     const urls = [].concat(imagens);
 
-    // 3. Faz o download de todas as imagens do array
     const arquivos = await Promise.all(
         urls.map(async (url, idx) => {
             const response = await fetch(url);
-            const blob = await response.blob();
-            return new File([blob], `imagem_${idx}.png`, { type: blob.type || "image/png" });
+            if (!response.ok) {
+                throw new Error(`Falha ao baixar imagem (${response.status}): ${url}`);
+            }
+            const rawBlob = await response.blob();
+            return normalizarParaPngFile(rawBlob, `imagem_${idx}.png`);
         })
     );
 
     chatInput.focus();
 
-    // 4. Adiciona todos os arquivos ao mesmo DataTransfer
     const dataTransfer = new DataTransfer();
-    arquivos.forEach(file => dataTransfer.items.add(file));
+    arquivos.forEach((file) => dataTransfer.items.add(file));
 
-    // 5. Dispara o evento paste uma única vez
     const pasteEvent = new ClipboardEvent("paste", {
         bubbles: true,
         cancelable: true,

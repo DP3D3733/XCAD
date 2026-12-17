@@ -14,6 +14,7 @@ function inserirBotaoConsultar() {
 
             button.className =
                 'btn btn-sm btn-primary botao-consultar-ocorrencias';
+            
 
             button.innerText = 'Consultar Ocorrências';
 
@@ -34,8 +35,24 @@ function inserirBotaoCopiar(botaoConsultar) {
 
     button.className =
         'btn btn-sm btn-primary botao-copiar-ocorrencias';
+    button.style.marginLeft = '6px';
 
     button.addEventListener('click', (event) => copiarOcorrencias(event.currentTarget));
+
+    botaoConsultar.insertAdjacentElement('afterend', button);
+}
+
+function inserirBotaoEnviarWhatsApp(botaoConsultar) {
+    if (botaoConsultar.parentNode.querySelector('button.botao-whatsapp-ocorrencias')) return;
+    const button = document.createElement('button');
+
+    button.innerText = 'Enviar P/ WhatsApp';
+
+    button.className =
+        'ml-1 btn btn-sm btn-primary botao-whatsapp-ocorrencias';
+    button.style.marginLeft = '6px';
+
+    button.addEventListener('click', (event) => enviarWhatsApp(event.currentTarget));
 
     botaoConsultar.insertAdjacentElement('afterend', button);
 }
@@ -103,6 +120,7 @@ async function mostrarResultadoConsulta(message, tipo) {
         mostrarFoto(message.foto || '', divDados);
         mostrarDadosBasicos(dadosInfoseg, divDados);
         inserirBotaoCopiar(modal.querySelector('button'));
+        inserirBotaoEnviarWhatsApp(modal.querySelector('button'));
         return
     }
     if (dados.basicos) { //no indivíduo é dados.basicos, no veículo é dados.detalhes.dados_basicos
@@ -129,6 +147,7 @@ async function mostrarResultadoConsulta(message, tipo) {
     }
 
     inserirBotaoCopiar(modal.querySelector('button'));
+    inserirBotaoEnviarWhatsApp(modal.querySelector('button'));
 }
 
 function mostrarFoto(foto, divDados) {
@@ -391,6 +410,13 @@ async function copiarOcorrencias(botao) {
         console.error("Erro ao copiar:", erro);
         return;
     }
+}
+
+async function enviarWhatsApp(botao) {
+    const dadosDiv = botao.parentNode.querySelector('div.dados_consulta');
+    const dados = dadosDiv.innerText;
+    const img = botao.parentNode.querySelector('img').getAttribute('src');
+    chrome.runtime.sendMessage({ action: "enviarConsultaWhatsApp", dados: dados, img: img });
 }
 
 async function buscarDadosProprietario(cpf) {
